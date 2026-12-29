@@ -6,3 +6,36 @@ details{padding:10px;border:1px solid #41444a;border-radius:9px;grid-column:1/-1
 .cover-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px;margin-top:14px}.cover-gallery>div{display:flex;flex-direction:column;gap:7px;min-width:0}.cover-gallery img{width:100%;height:160px;object-fit:contain;border-radius:7px;background:#191a1c}.cover-gallery button{margin-top:auto}.scanner{padding:12px;border:1px solid #6a5a42;border-radius:12px;margin-top:10px}.scanner video{display:block;width:100%;max-height:290px;object-fit:contain;background:#000;border-radius:8px}.selection-list{max-height:360px;overflow:auto;border:1px solid #444;border-radius:10px;padding:8px;margin:8px 0}.checkrow{display:flex;flex-direction:row;align-items:flex-start;gap:10px;padding:9px 5px;border-bottom:1px solid #41444a;color:var(--fg)}.checkrow input{width:22px!important;height:22px!important;min-height:22px;margin:0;flex-shrink:0;accent-color:var(--gold)}.checkrow small{display:block}.external{color:var(--gold);display:inline-block;margin:5px 9px 5px 0;overflow-wrap:anywhere}.identity{grid-template-columns:1fr auto}.portrait-preview{width:110px;max-height:150px;object-fit:cover;border-radius:9px;float:right;margin:0 0 10px 15px}.section:after{content:"";display:block;clear:both}
 @media(max-width:480px){header{align-items:flex-start}header nav{justify-content:flex-end}header nav button{padding:8px 10px;font-size:13px}.identity{grid-template-columns:1fr}.cover-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.row button{max-width:100%}}
 .market-summary{margin:-9px 0 20px;padding:10px 14px;background:transparent}.market-summary p{margin:10px 0 3px;color:var(--gold);font-weight:600}@media print{.market-summary{display:none!important}}
+
+/* 4.2.1: remove destructive action from the bottom save area */
+.book-editor-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:10px 0 20px}
+.book-editor-header h2{margin:0;min-width:0}
+.book-delete{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;background:transparent;color:#e7a39a;border:1px solid #59403d;border-radius:10px}
+.book-delete:hover{background:#39272a;border-color:#e7a39a;color:#ffc3bc}
+.book-delete:focus-visible{outline:2px solid #e7a39a;outline-offset:3px}
+.book-delete:disabled{opacity:.5;cursor:default}
+.trash-icon{position:relative;display:block;width:15px;height:17px;border:1.6px solid currentColor;border-top:0;border-radius:0 0 3px 3px;margin-top:4px;background:linear-gradient(currentColor,currentColor) 4px 3px/1px 9px no-repeat,linear-gradient(currentColor,currentColor) 8px 3px/1px 9px no-repeat}
+.trash-icon::before{content:"";position:absolute;top:-3px;left:-4px;right:-4px;height:1.6px;background:currentColor;border-radius:2px}
+.trash-icon::after{content:"";position:absolute;top:-7px;left:50%;width:7px;height:4px;border:1.6px solid currentColor;border-bottom:0;border-radius:2px 2px 0 0;transform:translateX(-50%)}
+
+/* Biblio Web 4.2.2 — aligned registration controls */
+.register-search-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 18px}
+.register-action{display:flex;align-items:center;justify-content:center;gap:9px;min-width:0;min-height:48px;padding:10px 12px;font-size:14px;line-height:1.25;text-align:center}
+.register-action span{min-width:0;overflow-wrap:anywhere}
+.register-icon{width:21px;height:21px;flex:0 0 21px;color:var(--gold)}
+.register-action.primary .register-icon{color:#211c15}
+.register-action:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.register-photo-panel{padding:16px}
+.register-capture-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.register-capture-group{background:#191b1e;border:1px solid #373a3f;border-radius:12px;padding:13px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.register-capture-group h4{font-size:14px;color:var(--gold);font-weight:600;margin:0 0 2px}
+.register-photo-actions,.register-text-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.register-photo-actions input[hidden]{display:none}
+.register-photo-actions .register-action{flex-direction:column;min-height:72px;gap:7px;padding:10px 5px}
+.register-photo-actions .register-icon{width:24px;height:24px;flex-basis:24px}
+.register-live{width:100%;border-color:#88734f;color:var(--gold);background:#29271f}
+.register-live .register-icon{width:22px;height:22px}
+.register-recognized{border-top:1px solid #41444a;margin-top:16px;padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.register-recognized textarea{width:100%;min-height:96px}
+.register-text-actions .register-action{justify-content:flex-start;text-align:left}
+@media(max-width:560px){.register-search-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.register-search-actions .primary{grid-column:1/-1}.register-action{font-size:13px;padding:9px 8px;gap:7px}.register-photo-panel{padding:12px}.register-capture-grid{grid-template-columns:1fr;gap:10px}.register-text-actions{grid-template-columns:1fr}.register-text-actions .register-action{min-height:44px}}
