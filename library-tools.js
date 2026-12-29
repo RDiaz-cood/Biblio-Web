@@ -19,18 +19,35 @@ export const indexTitle=x=>String(x??'').trim().replace(/\s*(?:[.·…]{2,}|\s{2
 export const batch=x=>String(x??'').split(/\r?\n/).map(indexTitle).filter(Boolean);
 export function authorKey(lib,n){let k=fold(n);const aliases=lib.authorData?.aliases||{},seen=new Set();while(!seen.has(k)){seen.add(k);if(!Object.hasOwn(aliases,k)||typeof aliases[k]!=='string'||aliases[k]===k)break;k=aliases[k];}return k;}
 export const profileFor=(lib,n)=>{const k=authorKey(lib,n),profiles=lib.authorData?.profiles||{};return Object.hasOwn(profiles,k)?[k,profiles[k]]:Object.entries(profiles).find(([id,p])=>authorKey(lib,p.name||p.displayName||p.author||id)===k)||[k,{}];};
-export function works(p){const canonical=Array.isArray(p.bibliographyRecords)?p.bibliographyRecords:Array.isArray(p.works)?p.works:Array.isArray(p.bibliography)?p.bibliography:[];const list=[...canonical,...(Array.isArray(p.records)?p.records.filter(r=>r.source==='Manual'):[])];const seen=new Set();return list.map(w=>typeof w==='string'?{title:w,id:'local:'+fold(w)}:w).filter(w=>{if(!w||!w.title||w.collection||seen.has(w.id||fold(w.title)))return false;seen.add(w.id||fold(w.title));return true;});}
-const ids=w=>[w.id,...(w.referenceIds||[])].filter(Boolean);
-const aliases=w=>[w.title,w.original,...(w.aliases||[])].map(fold).filter(Boolean);
+const bibliographyTitle=t=>String(t??'').trim().replace(/\s*\((cuento|relato|novela|novela corta|poema|ensayo|obra literaria|short story|novel|novella|poem|essay)\)\s*$/i,'').trim();
+const ids=w=>[w.id,...(w.referenceIds||[]),/^OL[0-9]+W$/.test(w.openId||'')?'ol:'+w.openId:'',/^Q[0-9]+$/.test(w.wikiId||'')?'wd:'+w.wikiId:''].filter(Boolean);
+const aliases=w=>[w.title,w.original,...(w.aliases||[])].flatMap(t=>[fold(t),fold(bibliographyTitle(t))]).filter(Boolean);
+const overlap=(a,b)=>a.some(x=>b.includes(x));
+export function works(p){
+ const canonical=Array.isArray(p.bibliographyRecords)?p.bibliographyRecords:Array.isArray(p.works)?p.works:Array.isArray(p.bibliography)?p.bibliography:[];
+ const raw=[...canonical,...(Array.isArray(p.records)?p.records.filter(r=>r.source==='Manual'):[])].map(w=>typeof w==='string'?{title:w,id:'local:'+fold(w)}:w).filter(w=>w?.title&&!w.collection);
+ const sources=w=>String(w.source||'').split(' + ').filter(Boolean);
+ function combine(a,b){a.referenceIds=[...new Set([...ids(a),...ids(b)])];a.aliases=[...new Set([...a.aliases,b.title,b.original,...(b.aliases||[])].filter(Boolean))];if(a.titleLanguage!=='es'&&b.titleLanguage==='es'){a.aliases.push(a.title);a.title=b.title;a.titleLanguage='es';}a.source=[...new Set([...sources(a),...sources(b)])].join(' + ');}
+ const out=[];for(const w of raw){const copy={...w,id:w.id||'local:'+fold(w.title),referenceIds:ids(w),aliases:[...(w.aliases||[])]};let hit=out.find(x=>overlap(ids(x),ids(copy)));
+ if(!hit&&sources(copy).length){const candidates=out.filter(x=>sources(x).length&&!overlap(sources(x),sources(copy))&&overlap(aliases(x),aliases(copy)));if(candidates.length===1){const candidate=candidates[0],ambiguous=raw.some(other=>other!==w&&!overlap(ids(other),ids(copy))&&overlap(sources(other),sources(copy))&&overlap(aliases(candidate),aliases(other)));if(!ambiguous)hit=candidate;}}
+ if(hit)combine(hit,copy);else out.push(copy);}
+ // Android stores manual aliases and merged identities separately from canonical records.
+ for(const r of p.titleAliases||[]){let w=out.find(x=>ids(x).includes(r.id));if(!w){const old=(p.records||[]).find(x=>x.id===r.id);const hits=old?out.filter(x=>aliases(x).includes(fold(old.title))):[];if(hits.length===1)w=hits[0];}if(!w)continue;const other=out.find(x=>x!==w&&ids(x).includes(r.mergeWith));if(other){w.referenceIds=[...new Set([...ids(w),...ids(other)])];w.aliases.push(other.title,other.original,...other.aliases);out.splice(out.indexOf(other),1);}if(r.alias)w.aliases.push(r.alias);}
+ return out;
+}
 export function ownershipMap(lib,n,all){
  const byId=new Map(),byTitle=new Map(),result=new Map(all.map(w=>[w,[]]));const wanted=authorKey(lib,n);
  for(const w of all){for(const id of ids(w)){if(!byId.has(id))byId.set(id,w);else if(byId.get(id)!==w)byId.set(id,null);}for(const title of new Set(aliases(w))){if(!byTitle.has(title))byTitle.set(title,w);else if(byTitle.get(title)!==w)byTitle.set(title,null);}}
- const match=t=>byTitle.get(fold(t))||null;
- function linked(ref,a,title,original){if(authorKey(lib,a)!==wanted)return null;if(byId.has(ref))return byId.get(ref);const t=match(title),o=match(original);return t&&o&&t!==o?null:t||o;}
+ const match=t=>{const k=fold(t);return byTitle.has(k)?byTitle.get(k):byTitle.get(fold(bibliographyTitle(t)))||null;};
+ function linked(ref,title,original){if(ref&&byId.has(ref))return byId.get(ref);if([title,original].some(t=>t&&[fold(t),fold(bibliographyTitle(t))].some(k=>byTitle.has(k)&&byTitle.get(k)===null)))return null;const t=match(title),o=match(original);return t&&o&&t!==o?null:t||o;}
  function add(w,b,index){if(!w)return;result.get(w)?.push(index===undefined?{book:b}:{book:b,index});}
- for(const b of lib.books){const sameAuthor=belongs(b,n,lib);
-  add(b.authorWorkRef?linked(b.authorWorkRef,b.authorWorkAuthor,b.authorWorkTitle,b.authorWorkOriginal):sameAuthor&&b.authorWorkMode!=='collection'?match(b.title):null,b);
-  for(const [i,c] of (b.chapters||[]).entries()){if(c.workState==='chapter')continue;add(c.workRef?linked(c.workRef,c.workAuthor,c.workTitle,c.workOriginal):sameAuthor?match(indexTitle(c.title)):null,b,i);}
+ for(const b of lib.books){const sameAuthor=belongs(b,n,lib),single=new Set(names(b.author).map(a=>authorKey(lib,a))).size===1;
+  const explicit=b.authorWorkRef||b.authorWorkTitle;
+  add(explicit?(b.authorWorkAuthor?authorKey(lib,b.authorWorkAuthor)===wanted:sameAuthor&&single)?linked(b.authorWorkRef,b.authorWorkTitle||b.title,b.authorWorkOriginal):null:sameAuthor&&b.authorWorkMode!=='collection'?match(b.title):null,b);
+  for(const [i,c] of (b.chapters||[]).entries()){if(c.workState==='chapter')continue;const assigned=c.workAuthor?authorKey(lib,c.workAuthor)===wanted:sameAuthor&&single;if(!assigned)continue;
+   if(c.workRef||c.workTitle||c.workState==='work'){add(linked(c.workRef,c.workTitle||indexTitle(c.title),c.workOriginal),b,i);continue;}
+   if(b.authorWorkMode!=='novel')add(match(indexTitle(c.title)),b,i);
+  }
  }return result;
 }
 export function ownership(lib,n,w,all){return ownershipMap(lib,n,all).get(w)||[];}
