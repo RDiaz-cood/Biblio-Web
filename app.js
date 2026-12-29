@@ -1,16 +1,17 @@
 import {empty,normalize,Drive,same} from './sync-core.js';
+import {liveSession,fromGoogle,restoreSession,rememberSession,clearSession,failureType,retryDelay} from './drive-session.js';
 import {lookup,isbnValid,seedEdition,editionsForOpen} from './catalog.js';
 import {fold,progress,matches,order,names,belongs,profileFor,works,ownership,applyLink,batch} from './library-tools.js';
 const $=id=>document.getElementById(id), dialog=$('dialog'), body=$('dialogBody');
 const el=(tag,text='',cls='')=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
 const btn=(text,fn,cls='')=>{const n=el('button',text,cls);n.type='button';n.onclick=fn;return n;};
 const de=(v)=>String(v??'');
-let library=empty(), state=null,db,rev=0,token='',busy=false,autoTimer,auto=true,clientId='',tile=0;
+let library=empty(), state=null,db,rev=0,session=null,busy=false,autoTimer,auto=true,clientId='',tile=0,authPending=false,authGeneration=0,retries=0,retryAt=0,blocked=false;
 const say=x=>$('status').textContent=x;
 function openDb(){return new Promise((resolve,reject)=>{const r=indexedDB.open('biblio-v4',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 function get(){return new Promise((resolve,reject)=>{const r=db.transaction('data').objectStore('data').get('main');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 function persist(next=library,nextState=state){return new Promise((resolve,reject)=>{const t=db.transaction('data','readwrite'),s=t.objectStore('data'),r=s.get('main'),expected=rev;let wrote=false;r.onsuccess=()=>{if((r.result?.rev||0)!==expected){t.abort();return;}s.put({library:next,state:nextState,rev:expected+1},'main');wrote=true;};t.oncomplete=()=>{if(wrote){rev=expected+1;library=next;state=nextState;resolve();}};t.onabort=()=>reject(Error('Otra pestaña modificó la biblioteca. Recarga antes de seguir.'));t.onerror=()=>reject(t.error);});}
-async function commit(next){if(busy){say('Espera a que termine la sincronización.');throw Error('Sincronización en curso');}try{await persist(normalize(next));render();schedule();}catch(e){say(e.message);alert(e.message);throw e;}}
+async function commit(next){if(busy){say('Espera a que termine la sincronización.');throw Error('Sincronización en curso');}try{await persist(normalize(next));render();if(!sessionValid())say(pendingText('Guardado localmente · '+(state?'renueva el acceso a Drive':'conecta Drive')));schedule();}catch(e){say(e.message);alert(e.message);throw e;}}
 function image(b){if(b.coverData&&/^[A-Za-z0-9+/=\s]+$/.test(b.coverData))return 'data:image/jpeg;base64,'+b.coverData;try{const u=new URL(b.cover);if(u.protocol==='https:'||u.protocol==='http:')return u.href.replace(/^http:/,'https:');}catch{}return '';}
 function cover(b){const src=image(b);const placeholder=()=>el('div',b.title,'cover fallback');if(!src)return placeholder();const i=el('img','','cover');i.alt='Portada de '+b.title;i.src=src;i.loading='lazy';i.onerror=()=>i.replaceWith(placeholder());return i;}
 function options(node,values,first){const prev=node.value;node.replaceChildren();if(first!==undefined){const o=el('option',first);o.value='';node.append(o);}for(const v of values){const o=el('option',v);o.value=v;node.append(o);}if([...node.options].some(x=>x.value===prev))node.value=prev;}
@@ -51,10 +52,61 @@ function editBook(id,seed={}){if(busy){say('Espera a que termine la sincronizaci
  if(original)f.append(btn('Eliminar libro',async()=>{if(!busy&&confirm('¿Eliminar este libro de la biblioteca?')){const next=structuredClone(library);next.books=next.books.filter(v=>v.syncId!==id);try{await commit(next);dialog.close();}catch{}}},'danger'));
 }
 function download(){const url=URL.createObjectURL(new Blob([JSON.stringify(library)],{type:'application/json'}));const a=el('a');a.href=url;a.download='biblio-respaldo-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
-function schedule(){clearTimeout(autoTimer);if(auto&&token&&!busy)autoTimer=setTimeout(()=>{if(!dialog.open)syncNow();},2500);}
-async function syncNow(force=false){if(busy||!token)return;clearTimeout(autoTimer);busy=true;say('Sincronizando…');$('sync').disabled=true;try{const result=await new Drive(token).sync(library,state,force);await persist(normalize(result.library),result.state);render();say('Sincronizado · '+new Date().toLocaleTimeString('es-DO',{hour:'2-digit',minute:'2-digit'}));}catch(e){say(e.message);if(e.message.includes('vencida'))token='';}finally{busy=false;$('sync').disabled=false;$('sync').textContent=token?'☁ Sincronizar':'☁ Conectar Drive';}}
-function connect(force=false){if(busy)return;if(token){syncNow(force);return;}if(!clientId){tools();say('Configura el ID de cliente web de Google.');return;}if(!window.google?.accounts?.oauth2){say('Google no está disponible. Revisa la conexión.');return;}try{const tc=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:'https://www.googleapis.com/auth/drive.file',callback:r=>{if(r.error){say('Google: '+r.error);return;}token=r.access_token;if(token)syncNow(force);},error_callback:e=>say('Google: '+(e.type||'autorización cancelada'))});tc.requestAccessToken({prompt:''});}catch(e){say(e.message);}}
-function tools(){if(busy){say('Espera a que termine la sincronización.');return;}modal('Herramientas');const f=el('div','','section');f.append(el('h3','Google Drive'));const c=field(f,'ID de cliente OAuth web',clientId);c.placeholder='…apps.googleusercontent.com';f.append(btn('Guardar configuración',()=>{if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(c.value.trim())){alert('Introduce un ID de cliente OAuth web válido.');return;}clientId=c.value.trim();localStorage.setItem('biblio-client',clientId);dialog.close();say('Configurado. Pulsa Conectar Drive.');}),btn(auto?'Pausar sincronización automática':'Activar sincronización automática',()=>{auto=!auto;localStorage.setItem('biblio-auto',String(auto));tools();if(auto)schedule();}),btn('Desconectar sesión',()=>{token='';clearTimeout(autoTimer);$('sync').textContent='☁ Conectar Drive';say('Sesión desconectada');dialog.close();}));if(state)f.append(btn('Resolver conflicto: publicar mi copia',()=>{if(confirm('La copia local se publicará como versión principal. Exporta y revisa las otras versiones primero. ¿Continuar?')){dialog.close();connect(true);}},'danger'));body.append(f);const l=section('Librerías y respaldos');const n=field(l,'Nueva librería','');l.append(btn('Crear librería',async()=>{const name=n.value.trim();if(name&&!library.libraries.includes(name)){const next=structuredClone(library);next.libraries.push(name);try{await commit(next);dialog.close();}catch{}}}),btn('Exportar respaldo JSON',download),btn('Importar respaldo JSON',()=>{$('import').click();}));body.append(l);}
+function tabStorage(){try{return window.sessionStorage;}catch{return null;}}
+function pendingText(message){return message+(state&&!same(library,state.base)?' · cambios pendientes':'');}
+function clearAuth(){session=null;clearSession(tabStorage());}
+function sessionValid(){if(liveSession(session,clientId))return true;if(session)clearAuth();return false;}
+function syncButton(){const valid=sessionValid();$('sync').disabled=busy||authPending;$('sync').textContent=authPending?'Autorizando…':valid?'☁ Sincronizar':state?'☁ Renovar acceso':'☁ Conectar Drive';}
+function schedule(delay=2500){
+ clearTimeout(autoTimer);
+ if(!auto||busy||authPending||blocked)return;
+ const had=!!session;if(!sessionValid()){syncButton();if(had)say(pendingText('Autorización vencida · renueva el acceso'));return;}
+ if(navigator.onLine===false){say(pendingText('Sin conexión · se reintentará al volver'));return;}
+ autoTimer=setTimeout(()=>{if(!dialog.open&&!document.hidden)syncNow();},Math.max(delay,retryAt-Date.now()));
+}
+async function syncNow(force=false){
+ if(busy||authPending)return;
+ if(!sessionValid()){syncButton();say(pendingText(state?'Autorización vencida · renueva el acceso':'Conecta Drive'));return;}
+ if(navigator.onLine===false){say(pendingText('Sin conexión · se reintentará al volver'));return;}
+ const accessToken=session.token;clearTimeout(autoTimer);busy=true;syncButton();say('Sincronizando…');let nextDelay=null;
+ try{
+  const result=await new Drive(accessToken).sync(library,state,force);
+  const next=normalize(result.library);
+  // Avoid incrementing the local revision on every unchanged periodic poll.
+  if(!same(library,next)||!state||state.account!==result.state.account||!same(state.base,result.state.base))await persist(next,result.state);
+  render();retries=0;retryAt=0;blocked=false;
+  say('Sincronizado · '+new Date().toLocaleTimeString('es-DO',{hour:'2-digit',minute:'2-digit'}));
+ }catch(e){
+  const kind=failureType(e);
+  if(kind==='expired'||kind==='account'){clearAuth();blocked=false;retries=0;retryAt=0;say(pendingText(kind==='account'?'La cuenta no coincide · conecta la cuenta original':'Autorización vencida · renueva el acceso'));}
+  else if(kind==='retry'&&!force){retries++;nextDelay=retryDelay(retries);retryAt=Date.now()+nextDelay;say(pendingText('Conexión temporalmente interrumpida · reintentando automáticamente'));}
+  else{blocked=true;say(pendingText(e.message||'No se pudo sincronizar'));}
+ }finally{busy=false;syncButton();if(nextDelay!==null)schedule(nextDelay);}
+}
+function connect(force=false){
+ if(busy||authPending)return;
+ blocked=false;retries=0;retryAt=0;
+ if(sessionValid()){syncNow(force);return;}
+ if(!clientId){tools();say('Configura el ID de cliente web de Google.');return;}
+ if(!window.google?.accounts?.oauth2){say('Google no está disponible. Revisa la conexión.');return;}
+ authPending=true;const generation=++authGeneration;syncButton();say('Autorizando con Google…');
+ let authTimeout;const fail=message=>{if(generation!==authGeneration)return;clearTimeout(authTimeout);authGeneration++;authPending=false;syncButton();say(pendingText(message));};
+ authTimeout=setTimeout(()=>fail('La autorización no terminó. Puedes intentarlo de nuevo.'),180000);
+ try{
+  const tc=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:'https://www.googleapis.com/auth/drive.file',callback:r=>{
+   if(generation!==authGeneration)return;
+   clearTimeout(authTimeout);authPending=false;
+   if(r.error){fail('Google: '+r.error);return;}
+   if(!google.accounts.oauth2.hasGrantedAllScopes(r,'https://www.googleapis.com/auth/drive.file')){fail('Google no concedió acceso a Drive.');return;}
+   session=fromGoogle(r,clientId);
+   if(!session){fail('Google no devolvió una autorización válida. Intenta de nuevo.');return;}
+   authGeneration++;rememberSession(tabStorage(),session);syncButton();syncNow(force);
+  },error_callback:e=>fail('Google: '+(e.type==='popup_failed_to_open'?'permite la ventana emergente':e.type==='popup_closed'?'autorización cancelada':e.type||'autorización cancelada'))});
+  // Google requires a user gesture for token renewal. Do not invoke this via timers.
+  tc.requestAccessToken({prompt:''});
+ }catch(e){fail(e.message);}
+}
+function tools(){if(busy){say('Espera a que termine la sincronización.');return;}modal('Herramientas');const f=el('div','','section');f.append(el('h3','Google Drive'));const c=field(f,'ID de cliente OAuth web',clientId);c.placeholder='…apps.googleusercontent.com';f.append(btn('Guardar configuración',()=>{if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(c.value.trim())){alert('Introduce un ID de cliente OAuth web válido.');return;}if(clientId!==c.value.trim()){authGeneration++;authPending=false;clearAuth();clearTimeout(autoTimer);blocked=false;retryAt=0;retries=0;}clientId=c.value.trim();localStorage.setItem('biblio-client',clientId);syncButton();dialog.close();say('Configurado. Pulsa Conectar Drive.');}),btn(auto?'Pausar sincronización automática':'Activar sincronización automática',()=>{auto=!auto;localStorage.setItem('biblio-auto',String(auto));tools();if(auto){blocked=false;schedule();}else clearTimeout(autoTimer);}),btn('Desconectar sesión',()=>{authGeneration++;authPending=false;clearAuth();clearTimeout(autoTimer);blocked=false;retryAt=0;retries=0;syncButton();say(pendingText('Sesión desconectada'));dialog.close();}));if(state)f.append(btn('Resolver conflicto: publicar mi copia',()=>{if(confirm('La copia local se publicará como versión principal. Exporta y revisa las otras versiones primero. ¿Continuar?')){dialog.close();connect(true);}},'danger'));body.append(f);const l=section('Librerías y respaldos');const n=field(l,'Nueva librería','');l.append(btn('Crear librería',async()=>{const name=n.value.trim();if(name&&!library.libraries.includes(name)){const next=structuredClone(library);next.libraries.push(name);try{await commit(next);dialog.close();}catch{}}}),btn('Exportar respaldo JSON',download),btn('Importar respaldo JSON',()=>{$('import').click();}));body.append(l);}
 async function print(){const p=$('printList');p.replaceChildren(el('h2','Biblio · Colección filtrada'));for(const b of filtered()){const row=el('article');const src=image(b);if(src){const i=el('img');i.src=src;i.alt='Portada';row.append(i);}const t=el('div');t.append(el('h3',b.title),el('p',[b.author,b.library,b.genre,b.publisher,b.year,b.isbn].filter(Boolean).join(' · ')),el('p',b.description||''),el('p',(b.status||'Pendiente')+' · '+progress(b)+'%'));row.append(t);p.append(row);}await Promise.race([Promise.allSettled([...p.querySelectorAll('img')].map(i=>i.decode())),new Promise(r=>setTimeout(r,5000))]);window.print();}
 function authorNames(){
  const all=new Map();
@@ -86,5 +138,14 @@ function attachLinkEditor(parent,b,c=null){
 function authorPrint(ns){const out=$('printList');out.replaceChildren(el('h2','Biblio · Resumen de autores'));for(const n of ns){const {rows}=authorSummary(n),s=el('section','','print-author');s.append(el('h3',n),el('p',rows.filter(r=>r.locations.length).length+' de '+rows.length+' obras registradas'));for(const [label,flag] of [['Tengo',true],['No encontradas',false]]){s.append(el('h4',label));const found=rows.filter(r=>!!r.locations.length===flag);if(!found.length)s.append(el('p',rows.length?'Ninguna':'Sin bibliografía registrada'));for(const {w,locations} of found)s.append(el('p',w.title+(locations.length?' — '+locations.map(x=>x.book.title).join('; '):'')));}out.append(s);}window.print();}
 $('new').onclick=catalogDialog;$('advanced').onclick=filterDialog;$('tools').onclick=tools;$('sync').onclick=()=>connect();$('print').onclick=print;$('authors').onclick=authors;for(const id of ['search','library','reading','genre','sort'])$(id).oninput=render;$('size').onclick=()=>{tile=(tile+1)%3;$('shelf').style.setProperty('--tile',[125,165,210][tile]+'px');};
 $('import').onchange=async()=>{const file=$('import').files[0];$('import').value='';if(!file||busy)return;if(!confirm('Este respaldo reemplazará la biblioteca local. Exporta una copia primero. ¿Continuar?'))return;try{const next=normalize(JSON.parse(await file.text()));await commit(next);dialog.close();}catch(e){alert(e.message);}};
-dialog.addEventListener('close',()=>schedule());setInterval(()=>{if(auto&&token&&!busy&&!dialog.open&&!document.hidden)syncNow();},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token&&!dialog.open&&auto)schedule();});window.addEventListener('online',schedule);
-try{db=await openDb();const saved=await get();if(saved){library=normalize(saved.library);state=saved.state;rev=saved.rev;}clientId=localStorage.getItem('biblio-client')||'';auto=localStorage.getItem('biblio-auto')!=='false';render();say(state?'Biblioteca local · conecta Drive':'Modo local');if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});}catch(e){say('No se pudo abrir el almacenamiento: '+e.message);for(const id of ['new','sync','tools'])$(id).disabled=true;}
+dialog.addEventListener('close',()=>schedule());
+setInterval(()=>{
+ if(!db||busy||authPending||document.hidden)return;
+ const had=!!session;
+ if(!sessionValid()){syncButton();if(had)say(pendingText('Autorización vencida · renueva el acceso'));return;}
+ if(auto&&!blocked&&!dialog.open&&Date.now()>=retryAt)syncNow();
+},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&db){const had=!!session;syncButton();if(had&&!session)say(pendingText('Autorización vencida · renueva el acceso'));schedule(500);}});
+window.addEventListener('online',()=>{if(db){retryAt=0;schedule(500);}});
+window.addEventListener('offline',()=>{if(db&&session)say(pendingText('Sin conexión · cambios guardados localmente'));});
+try{db=await openDb();const saved=await get();if(saved){library=normalize(saved.library);state=saved.state;rev=saved.rev;}clientId=localStorage.getItem('biblio-client')||'';auto=localStorage.getItem('biblio-auto')!=='false';session=restoreSession(tabStorage(),clientId);render();syncButton();say(pendingText(session?(auto?'Drive conectado · comprobando cambios':'Drive conectado · sincronización automática pausada'):state?'Biblioteca local · renueva el acceso':'Modo local'));if(session&&auto)schedule(500);if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});}catch(e){say('No se pudo abrir el almacenamiento: '+e.message);for(const id of ['new','sync','tools'])$(id).disabled=true;}
