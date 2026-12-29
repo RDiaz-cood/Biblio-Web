@@ -52,3 +52,31 @@ export function ownershipMap(lib,n,all){
 }
 export function ownership(lib,n,w,all){return ownershipMap(lib,n,all).get(w)||[];}
 export function applyLink(b,c,n,w){if(c){Object.assign(c,{workRef:w.id,workAuthor:n,workTitle:w.title,workOriginal:w.original||'',workState:'work'});}else Object.assign(b,{authorWorkRef:w.id,authorWorkAuthor:n,authorWorkTitle:w.title,authorWorkOriginal:w.original||'',authorWorkMode:'novel'});}
+
+// Only explicitly classified/linked index entries participate. A common author alone never suffices.
+export function linkedReadingTargets(lib,book,source){
+ const cache=new Map();
+ function identity(b,c,expected){
+  const ref=String(c.workRef||'').trim(),title=String(c.workTitle||'').trim();
+  if(c.workState==='chapter'||(!ref&&(c.workState!=='work'||!title)))return null;
+  const keys=c.workAuthor?[authorKey(lib,c.workAuthor)]:[...new Set(names(b.author).map(n=>authorKey(lib,n)))];
+  if(keys.length!==1||!keys[0]||keys[0]==='__unknown'||(expected&&expected!==keys[0]))return null;
+  const author=keys[0];if(!cache.has(author))cache.set(author,works(profileFor(lib,author)[1]));const all=cache.get(author);
+  const refHits=ref?all.filter(w=>ids(w).includes(ref)):[];
+  let work=refHits.length===1?refHits[0]:null;
+  if(!refHits.length){
+   const matches=t=>t?all.filter(w=>[fold(t),fold(bibliographyTitle(t))].some(k=>k&&aliases(w).includes(k))):[];
+   const a=matches(title),o=matches(c.workOriginal);
+   if(a.length<=1&&o.length<=1&&!(a.length&&o.length&&a[0]!==o[0]))work=a[0]||o[0]||null;
+  }
+  return ref||work?{author,ref,work}:null;
+ }
+ const id=identity(book,source),out=[source],owner=b=>String(b.library||'Roosevert').trim()||'Roosevert';
+ if(!id)return out;
+ for(const b of lib.books){if(owner(b)!==owner(book))continue;for(const c of b.chapters||[]){if(!c||c===source)continue;const other=identity(b,c,id.author);if(other&&other.author===id.author&&((id.ref&&id.ref===other.ref)||(id.work&&other.work&&(id.work===other.work||overlap(ids(id.work),ids(other.work))))))out.push(c);}}
+ return out;
+}
+export function markLinkedRead(lib,book,source){
+ let additional=0;for(const c of linkedReadingTargets(lib,book,source))if(!c.read){c.read=true;if(c!==source)additional++;}
+ return additional;
+}
