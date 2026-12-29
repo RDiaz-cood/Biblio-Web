@@ -6,7 +6,7 @@ export function isbnValid(raw){
  return '';
 }
 const https=x=>clean(x).replace(/^http:/,'https:');
-export function googleEdition(v){const b=v.volumeInfo||{},ids=b.industryIdentifiers||[];return {source:'Google Books',sourceId:v.id,title:clean(b.title),author:(b.authors||[]).join('; '),isbn:ids.find(x=>x.type==='ISBN_13')?.identifier||ids.find(x=>x.type==='ISBN_10')?.identifier||'',description:clean(b.description),publisher:clean(b.publisher),year:clean(b.publishedDate).slice(0,4),genre:(b.categories||[])[0]||'',language:clean(b.language),pages:b.pageCount||'',cover:https(b.imageLinks?.thumbnail||b.imageLinks?.smallThumbnail),sourceUrl:https(b.infoLink)};}
+export function googleEdition(v){const b=v.volumeInfo||{},ids=b.industryIdentifiers||[];return {source:'Google Books',sourceId:v.id,title:clean(b.title),author:(b.authors||[]).join('; '),isbn:ids.find(x=>x.type==='ISBN_13')?.identifier||ids.find(x=>x.type==='ISBN_10')?.identifier||'',description:clean(b.description),publisher:clean(b.publisher),year:clean(b.publishedDate).slice(0,4),genre:(b.categories||[])[0]||'',language:clean(b.language),pages:b.pageCount||'',cover:https(b.imageLinks?.thumbnail||b.imageLinks?.smallThumbnail),sourceUrl:https(b.infoLink),offer:googleOffer(v.saleInfo)};}
 export function openEdition(b){return {source:'Open Library',sourceId:b.key,title:clean(b.title),author:(b.author_name||[]).join('; '),isbn:(b.isbn||[]).find(x=>isbnValid(x)?.length===13)||(b.isbn||[])[0]||'',publisher:(b.publisher||[])[0]||'',year:b.first_publish_year||'',language:(b.language||[])[0]||'',pages:b.number_of_pages_median||'',cover:b.cover_i?'https://covers.openlibrary.org/b/id/'+b.cover_i+'-M.jpg':'',sourceUrl:'https://openlibrary.org'+b.key};}
 async function json(url,fetcher){const a=new AbortController(),t=setTimeout(()=>a.abort(),12000);try{const r=await fetcher(url,{signal:a.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}finally{clearTimeout(t);}}
 export async function lookup({isbn,title,author},fetcher=fetch){
@@ -30,3 +30,5 @@ export async function editionsForOpen(work,fetcher=fetch){
  return {...work,source:'Open Library · edición',sourceId:e.key,title:e.title,isbn:id,publisher:(e.publishers||[])[0]||'',year:clean(e.publish_date).match(/\b\d{4}\b/)?.[0]||'',language:(e.languages||[])[0]?.key?.split('/').pop()||'',pages:e.number_of_pages||'',cover:cv?'https://covers.openlibrary.org/b/id/'+cv+'-M.jpg':'',sourceUrl:'https://openlibrary.org'+e.key,description:typeof e.description==='string'?e.description:e.description?.value||''};
  });
 }
+
+export function googleOffer(s){const price=s?.retailPrice;if(!s||s.saleability!=='FOR_SALE'||!s.isEbook||!price||typeof price.amount!=='number'||!Number.isFinite(price.amount)||price.amount<0||!/^([A-Z]{3})$/.test(price.currencyCode||''))return null;return {amount:price.amount,currency:price.currencyCode,country:s.country||'',source:'Google Books · eBook',format:'Digital'};}
