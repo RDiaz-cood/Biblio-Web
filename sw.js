@@ -1,4 +1,4 @@
-const CACHE='biblio-shell-4.0.0',FILES=['./','./index.html','./style.css','./app.js','./sync-core.js','./manifest.webmanifest','./icon.png'];
+const CACHE='biblio-shell-4.1.0',FILES=['./','./index.html','./style.css','./app.js','./sync-core.js','./catalog.js','./library-tools.js','./manifest.webmanifest','./icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('biblio-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;const url=new URL(e.request.url);if(!FILES.some(p=>new URL(p,self.location.href).pathname===url.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request).then(r=>r||(e.request.mode==='navigate'?caches.match('./index.html'):Response.error()))));});

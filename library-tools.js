@@ -1,0 +1,34 @@
+export const fold=x=>String(x??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+export const progress=b=>Math.max(Number(b.pages)>0?Math.floor(100*Math.max(0,Math.min(Number(b.page)||0,Number(b.pages)))/Number(b.pages)):0,b.chapters?.length?Math.floor(100*b.chapters.filter(c=>c.read).length/b.chapters.length):0);
+export const names=x=>String(x??'').split(/[;|\n]+/).flatMap(v=>{const p=v.split(',').map(t=>t.trim());return p.length===2&&(/^(?:\p{L}\.\s*)+$/u.test(p[1])||(!p[0].includes(' ')&&!p[1].includes(' ')))?[p[1]+' '+p[0]]:p;}).map(x=>x.trim()).filter(Boolean);
+export const belongs=(b,n,lib)=>names(b.author).some(a=>lib?authorKey(lib,a)===authorKey(lib,n):fold(a)===fold(n));
+const has=x=>x!=null&&String(x).trim()!=='';
+export function matches(b,f){
+ const q=fold(f.q),contains=(v,x)=>!fold(x)||fold(v).includes(fold(x));
+ if(q&&![b.title,b.author,b.isbn,b.description,b.publisher,b.genre,b.language,b.library,...(b.chapters||[]).map(x=>x.title),...(b.notes||[]).map(x=>typeof x==='string'?x:x.text)].some(v=>contains(v,q)))return false;
+ for(const k of ['library','genre'])if(f[k]&&b[k]!==f[k])return false;
+ if(f.status&&(b.status||'Pendiente')!==f.status)return false;
+ for(const k of ['title','author','isbn','description','publisher','language','year'])if(!contains(b[k],f[k]))return false;
+ for(const [k,v] of [['progress',progress(b)],['pages',b.pages],['price',b.gift&&f.priceType!=='market'?0:b[f.priceType==='market'?'marketPrice':'purchasePrice']]])for(const [s,compare] of [['Min',(a,z)=>a<z],['Max',(a,z)=>a>z]])if(has(f[k+s])&&(!has(v)||!Number.isFinite(Number(v))||compare(Number(v),Number(f[k+s]))))return false;
+ if(f.currency&&(b[f.priceType==='market'?'marketPriceCurrency':'purchasePriceCurrency']||'DOP')!==f.currency)return false;
+ for(const [k,v] of [['gift',!!b.gift],['index',!!b.chapters?.length],['notes',!!b.notes?.length],['cover',!!(b.cover||b.coverData)]])if(f[k]&&v!==(f[k]==='yes'))return false;
+ return true;
+}
+export function order(books,key){return [...books].sort((a,b)=>{if(key==='progress')return progress(b)-progress(a);if(key==='progressAsc')return progress(a)-progress(b);if(key==='purchasePrice'||key==='marketPrice'){const cur=key+'Currency',ac=a[cur]||'DOP',bc=b[cur]||'DOP',ap=key==='purchasePrice'&&a.gift?0:a[key],bp=key==='purchasePrice'&&b.gift?0:b[key];return ac.localeCompare(bc)||((has(bp)?1:0)-(has(ap)?1:0))||(Number(ap)||0)-(Number(bp)||0);}if(key==='titleDesc')return String(b.title).localeCompare(a.title,'es');if(key==='authorDesc')return String(b.author||'').localeCompare(a.author||'','es');return String(a[key]||'').localeCompare(String(b[key]||''),'es',{numeric:true});});}
+export const indexTitle=x=>String(x??'').trim().replace(/\s*(?:[.·…]{2,}|\s{2,})\s*\d{1,5}\s*$/,'').replace(/^\s*\d{1,3}[.)]\s+/,'').trim();
+export const batch=x=>String(x??'').split(/\r?\n/).map(indexTitle).filter(Boolean);
+export function authorKey(lib,n){let k=fold(n);const aliases=lib.authorData?.aliases||{},seen=new Set();while(!seen.has(k)){seen.add(k);if(!Object.hasOwn(aliases,k)||typeof aliases[k]!=='string'||aliases[k]===k)break;k=aliases[k];}return k;}
+export const profileFor=(lib,n)=>{const k=authorKey(lib,n),profiles=lib.authorData?.profiles||{};return Object.hasOwn(profiles,k)?[k,profiles[k]]:Object.entries(profiles).find(([id,p])=>authorKey(lib,p.name||p.displayName||p.author||id)===k)||[k,{}];};
+export function works(p){const canonical=Array.isArray(p.bibliographyRecords)?p.bibliographyRecords:Array.isArray(p.works)?p.works:Array.isArray(p.bibliography)?p.bibliography:[];const list=[...canonical,...(Array.isArray(p.records)?p.records.filter(r=>r.source==='Manual'):[])];const seen=new Set();return list.map(w=>typeof w==='string'?{title:w,id:'local:'+fold(w)}:w).filter(w=>{if(!w||!w.title||w.collection||seen.has(w.id||fold(w.title)))return false;seen.add(w.id||fold(w.title));return true;});}
+const ids=w=>[w.id,...(w.referenceIds||[])].filter(Boolean);
+const aliases=w=>[w.title,w.original,...(w.aliases||[])].map(fold).filter(Boolean);
+export function ownership(lib,n,w,all){
+ const unique=t=>{const k=fold(t),hits=all.filter(v=>aliases(v).includes(k));return k&&hits.length===1&&hits[0]===w;};
+ const linked=(ref,a,title,original)=>authorKey(lib,a)===authorKey(lib,n)&&(ids(w).includes(ref)||unique(title)||unique(original));
+ const result=[];
+ for(const b of lib.books){
+  if(b.authorWorkRef?linked(b.authorWorkRef,b.authorWorkAuthor,b.authorWorkTitle,b.authorWorkOriginal):belongs(b,n,lib)&&b.authorWorkMode!=='collection'&&unique(b.title))result.push({book:b});
+  (b.chapters||[]).forEach((c,i)=>{if(c.workState==='chapter')return;if(c.workRef?linked(c.workRef,c.workAuthor,c.workTitle,c.workOriginal):belongs(b,n,lib)&&unique(indexTitle(c.title)))result.push({book:b,index:i});});
+ }return result;
+}
+export function applyLink(b,c,n,w){if(c){Object.assign(c,{workRef:w.id,workAuthor:n,workTitle:w.title,workOriginal:w.original||'',workState:'work'});}else Object.assign(b,{authorWorkRef:w.id,authorWorkAuthor:n,authorWorkTitle:w.title,authorWorkOriginal:w.original||'',authorWorkMode:'novel'});}
