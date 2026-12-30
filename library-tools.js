@@ -57,15 +57,37 @@ export function ownershipMap(lib,n,all){
 export function ownership(lib,n,w,all){return ownershipMap(lib,n,all).get(w)||[];}
 export function applyLink(b,c,n,w){if(c){Object.assign(c,{workRef:w.id,workAuthor:n,workTitle:w.title,workOriginal:w.original||'',workState:'work'});}else Object.assign(b,{authorWorkRef:w.id,authorWorkAuthor:n,authorWorkTitle:w.title,authorWorkOriginal:w.original||'',authorWorkMode:'novel'});}
 
+// Candidate variants are review hints, never a permission to change another entry.
+const descriptorWords=new Set('cuento cuentos relato relatos corto corta cortos cortas novela novelas poema poemas poesia ensayo ensayos obra literaria ciclo de sonetos soneto sonetos short story stories novel novella poem poetry essay fragmento fragmentos extracto introduccion capitulo chapter parte part version traduccion texto original'.split(' '));
+const stopWords=new Set('el la los las un una unos unas de del a al en por para con sin sobre y o the a an of in on at to from and or with for'.split(' '));
+function titleVariants(...values){
+ const result=new Set();
+ function add(t,extra=false){let k=fold(t);if(extra)k=k.replace(/^(?:en ingles|ingles|english|titulo original|original|title)\s+/,'');if(!k)return;if(extra&&k.split(' ').every(w=>descriptorWords.has(w)||stopWords.has(w)))return;result.add(k);}
+ for(const value of values){const t=indexTitle(value);if(!t)continue;add(t);const base=t.replace(/\([^()]*\)|\[[^\[\]]*\]/g,' ').trim();if(base!==t)add(base);for(const m of t.matchAll(/\(([^()]*)\)|\[([^\[\]]*)\]/g))add(m[1]||m[2],true);}
+ return [...result];
+}
+function similarTitles(a,b){
+ const tokens=t=>new Set(t.split(' ').filter(w=>w.length>2&&!stopWords.has(w)&&!descriptorWords.has(w)));
+ for(const x of a)for(const y of b){const u=tokens(x),v=tokens(y),common=[...u].filter(w=>v.has(w)).length;if(common>=2&&common*3>=2*(u.size+v.size-common))return true;}
+ return false;
+}
+function exactOrLinked(a,b){
+ if(a.entry&&a.entry===b.entry)return 'exact';
+ if((a.ref&&a.ref===b.ref)||(a.work&&b.work&&(a.work===b.work||overlap(ids(a.work),ids(b.work)))))return 'bibliography';
+ return '';
+}
+function reviewReason(a,b){return exactOrLinked(a,b)||(overlap(a.variants,b.variants)?'variant':similarTitles(a.variants,b.variants)?'similar':'');}
+export function readingChoiceKey(book,entry,index){return JSON.stringify([book.syncId,index,entry.title,entry.workRef||'',entry.workAuthor||'',entry.workTitle||'',entry.workOriginal||'',entry.workState||'']);}
+
 // Direct matching does not depend on the bibliography. Known aliases are an additional route.
-export function linkedReadingTargets(lib,book,source){
+export function createLinkedReadingIndex(lib){
  const cache=new Map();
  const unknown=k=>!k||['__unknown','desconocido','sin autor','autor sin identificar','unknown'].includes(k);
- function identity(b,c,expected){
+ function identity(b,c){
   if(!c)return null;
   const assigned=String(c.workAuthor||'').trim();
   const keys=assigned?[authorKey(lib,assigned)]:[...new Set(names(b.author).filter(n=>!['desconocido','sin autor'].includes(fold(n))).map(n=>authorKey(lib,n)))];
-  if(keys.length!==1||unknown(keys[0])||(expected&&expected!==keys[0]))return null;
+  if(keys.length!==1||unknown(keys[0]))return null;
   const author=keys[0],entry=fold(indexTitle(c.title));
   let ref='',work=null;
   // An exact title match works even for entries classified as chapters. Only the additional
@@ -79,14 +101,57 @@ export function linkedReadingTargets(lib,book,source){
     work=explicit?index.linked(ref,title||indexTitle(c.title),c.workOriginal):index.match(indexTitle(c.title));
    }
   }
-  return entry||ref||work?{author,entry,ref,work}:null;
+  return entry||ref||work?{author,entry,ref,work,variants:titleVariants(c.title,c.workTitle,c.workOriginal,work?.title,work?.original,...(work?.aliases||[]))}:null;
  }
- const id=identity(book,source),out=[source],owner=b=>String(b.library||'Roosevert').trim()||'Roosevert';
- if(!id)return out;
- for(const b of lib.books){if(owner(b)!==owner(book))continue;for(const c of b.chapters||[]){if(!c||c===source)continue;const other=identity(b,c,id.author);if(other&&other.author===id.author&&((id.entry&&id.entry===other.entry)||(id.ref&&id.ref===other.ref)||(id.work&&other.work&&(id.work===other.work||overlap(ids(id.work),ids(other.work))))))out.push(c);}}
- return out;
+ const owner=b=>String(b.library||'Roosevert').trim()||'Roosevert';
+ const groups=new Map(),key=(b,id)=>JSON.stringify([owner(b),id.author]);
+ // Build once per view. Retain the associated book with every matching index entry.
+ for(const b of lib.books)for(const [position,c] of (b.chapters||[]).entries()){
+  const id=identity(b,c);if(!id)continue;
+  const k=key(b,id);if(!groups.has(k))groups.set(k,[]);
+  groups.get(k).push({book:b,entry:c,id,position});
+ }
+ function locations(book,source){
+  const id=identity(book,source);if(!id)return [];
+  return (groups.get(key(book,id))||[]).filter(other=>other.entry!==source&&exactOrLinked(id,other.id)).map(({book,entry})=>({book,entry}));
+ }
+ function otherBooks(book,source){
+  const found=new Set(),result=[];
+  for(const {book:b} of locations(book,source)){
+   if(b===book||(book.syncId&&b.syncId===book.syncId))continue;
+   const k=b.syncId||b;if(found.has(k))continue;found.add(k);result.push(b);
+  }
+  return result;
+ }
+ function suggestions(book,source){
+  const id=identity(book,source);if(!id)return [];
+  const out=[];
+  for(const other of groups.get(key(book,id))||[]){
+   if(other.book===book||(book.syncId&&other.book.syncId===book.syncId)||other.entry===source)continue;
+   const reason=reviewReason(id,other.id);if(reason)out.push({book:other.book,entry:other.entry,reason,key:readingChoiceKey(other.book,other.entry,other.position)});
+  }
+  const rank={exact:0,bibliography:1,variant:2,similar:3};
+  return out.sort((a,b)=>rank[a.reason]-rank[b.reason]);
+ }
+ return {locations,otherBooks,suggestions};
+}
+export function linkedReadingTargets(lib,book,source){
+ return [source,...createLinkedReadingIndex(lib).locations(book,source).map(x=>x.entry)];
 }
 export function markLinkedRead(lib,book,source){
  let additional=0;for(const c of linkedReadingTargets(lib,book,source))if(!c.read){c.read=true;if(c!==source)additional++;}
  return additional;
+}
+
+// Validate and apply only the candidates explicitly chosen in the review.
+export function applyReviewedReads(lib,book,reviews){
+ if(!reviews.some(r=>r.source.read&&r.keys.length))return {stale:false,shared:0};
+ const index=createLinkedReadingIndex(lib),selected=new Set();
+ for(const {source,keys} of reviews){
+  if(!source.read)continue;
+  const available=new Map(index.suggestions(book,source).map(x=>[x.key,x.entry]));
+  for(const k of keys){if(!available.has(k))return {stale:true,shared:0};selected.add(available.get(k));}
+ }
+ let shared=0;for(const c of selected)if(!c.read){c.read=true;shared++;}
+ return {stale:false,shared};
 }
