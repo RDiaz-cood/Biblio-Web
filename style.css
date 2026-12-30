@@ -64,3 +64,24 @@ details{padding:10px;border:1px solid #41444a;border-radius:9px;grid-column:1/-1
 .index-clear:disabled{opacity:.4;cursor:default}
 .index-search-count{grid-column:1/-1;padding:2px 0}
 @media(max-width:460px){.book-section-nav{gap:8px}.book-section-toggle{padding:10px;gap:7px}.book-editor-header h2{font-size:23px}}
+
+/* 4.3.7 — compact author profile with independent, nested disclosures */
+.author-controls{margin:16px 0;gap:8px}
+.author-clear{border-color:#59403d}
+.author-clear:disabled{opacity:.45;cursor:default}
+.author-disclosure{margin:10px 0;background:var(--panel);border:1px solid #41444a;padding:0;border-radius:12px;overflow:hidden}
+.author-disclosure>summary{list-style:none;display:flex;align-items:center;gap:11px;padding:15px;min-height:54px;color:var(--gold)}
+.author-disclosure>summary::-webkit-details-marker{display:none}
+.author-disclosure>summary:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+.author-disclosure-title{flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px}
+.author-disclosure-count{font-size:12px;color:var(--muted);white-space:nowrap}
+.author-disclosure>summary svg:last-child{width:17px;flex-basis:17px;transition:transform .15s}
+.author-disclosure[open]>summary svg:last-child{transform:rotate(180deg)}
+.author-disclosure[open]>summary{border-bottom:1px solid #41444a}
+.author-disclosure-content{padding:12px 15px}
+.author-disclosure-content .entry:last-child{border-bottom:0}
+.author-book-disclosure{background:var(--bg);margin:8px 0}
+.author-book-disclosure>summary{padding:12px}
+.author-disclosure .worklist .entry small{flex:0 0 100%;overflow-wrap:anywhere}
+.bibliography-batch-input{min-height:200px;width:100%;line-height:1.5}
+@media(max-width:460px){.author-disclosure>summary{padding:12px 10px;gap:7px}.author-disclosure-content{padding:10px}.author-disclosure-count{font-size:11px}.author-disclosure-title{font-size:14px}.author-controls button{font-size:13px;padding:9px 10px}}

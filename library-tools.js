@@ -38,6 +38,25 @@ export function works(p){
  for(const r of p.titleAliases||[]){let w=out.find(x=>ids(x).includes(r.id));if(!w){const old=(p.records||[]).find(x=>x.id===r.id);const hits=old?out.filter(x=>aliases(x).includes(fold(old.title))):[];if(hits.length===1)w=hits[0];}if(!w)continue;const other=out.find(x=>x!==w&&ids(x).includes(r.mergeWith));if(other){w.referenceIds=[...new Set([...ids(w),...ids(other)])];w.aliases.push(other.title,other.original,...other.aliases);out.splice(out.indexOf(other),1);}if(r.alias)w.aliases.push(r.alias);}
  return out;
 }
+// Bibliography changes affect only the author profile, not the library or its saved links.
+export function clearAuthorBibliography(profile){
+ for(const k of Object.keys(profile))if(k.startsWith('bibliography')||['works','records','titleAliases','wdAuthor'].includes(k))delete profile[k];
+ profile.bibliographyRecords=[];
+}
+export function manualBibliographyBatch(profile,text){
+ const all=works(profile),seen=new Set(all.flatMap(w=>[w.title,w.original,...w.aliases].map(fold)).filter(Boolean)),records=[];
+ const titles=batch(text);let duplicates=0;
+ for(const title of titles){const key=fold(title);if(!key||seen.has(key)){duplicates++;continue;}seen.add(key);records.push({id:'local:'+key,referenceIds:['local:'+key],title,aliases:[title],source:'Manual',titleLanguage:'es',collection:false,provisional:false});}
+ return {records,duplicates,total:titles.length};
+}
+export function appendManualBibliography(profile,text){
+ const result=manualBibliographyBatch(profile,text);
+ if(result.records.length){
+  const canonical=Array.isArray(profile.bibliographyRecords)?profile.bibliographyRecords:Array.isArray(profile.works)?profile.works:Array.isArray(profile.bibliography)?profile.bibliography:[];
+  profile.bibliographyRecords=[...works(profile),...result.records,...canonical.filter(x=>x?.collection)];
+ }
+ return result;
+}
 function workIndex(all){
  const byId=new Map(),byTitle=new Map();
  for(const w of all){for(const id of ids(w)){if(!byId.has(id))byId.set(id,w);else if(byId.get(id)!==w)byId.set(id,null);}for(const title of new Set(aliases(w))){if(!byTitle.has(title))byTitle.set(title,w);else if(byTitle.get(title)!==w)byTitle.set(title,null);}}
