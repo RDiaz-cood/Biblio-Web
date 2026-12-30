@@ -35,11 +35,15 @@ export function works(p){
  for(const r of p.titleAliases||[]){let w=out.find(x=>ids(x).includes(r.id));if(!w){const old=(p.records||[]).find(x=>x.id===r.id);const hits=old?out.filter(x=>aliases(x).includes(fold(old.title))):[];if(hits.length===1)w=hits[0];}if(!w)continue;const other=out.find(x=>x!==w&&ids(x).includes(r.mergeWith));if(other){w.referenceIds=[...new Set([...ids(w),...ids(other)])];w.aliases.push(other.title,other.original,...other.aliases);out.splice(out.indexOf(other),1);}if(r.alias)w.aliases.push(r.alias);}
  return out;
 }
-export function ownershipMap(lib,n,all){
- const byId=new Map(),byTitle=new Map(),result=new Map(all.map(w=>[w,[]]));const wanted=authorKey(lib,n);
+function workIndex(all){
+ const byId=new Map(),byTitle=new Map();
  for(const w of all){for(const id of ids(w)){if(!byId.has(id))byId.set(id,w);else if(byId.get(id)!==w)byId.set(id,null);}for(const title of new Set(aliases(w))){if(!byTitle.has(title))byTitle.set(title,w);else if(byTitle.get(title)!==w)byTitle.set(title,null);}}
  const match=t=>{const k=fold(t);return byTitle.has(k)?byTitle.get(k):byTitle.get(fold(bibliographyTitle(t)))||null;};
  function linked(ref,title,original){if(ref&&byId.has(ref))return byId.get(ref);if([title,original].some(t=>t&&[fold(t),fold(bibliographyTitle(t))].some(k=>byTitle.has(k)&&byTitle.get(k)===null)))return null;const t=match(title),o=match(original);return t&&o&&t!==o?null:t||o;}
+ return {match,linked};
+}
+export function ownershipMap(lib,n,all){
+ const {match,linked}=workIndex(all),result=new Map(all.map(w=>[w,[]])),wanted=authorKey(lib,n);
  function add(w,b,index){if(!w)return;result.get(w)?.push(index===undefined?{book:b}:{book:b,index});}
  for(const b of lib.books){const sameAuthor=belongs(b,n,lib),single=new Set(names(b.author).map(a=>authorKey(lib,a))).size===1;
   const explicit=b.authorWorkRef||b.authorWorkTitle;
@@ -53,27 +57,33 @@ export function ownershipMap(lib,n,all){
 export function ownership(lib,n,w,all){return ownershipMap(lib,n,all).get(w)||[];}
 export function applyLink(b,c,n,w){if(c){Object.assign(c,{workRef:w.id,workAuthor:n,workTitle:w.title,workOriginal:w.original||'',workState:'work'});}else Object.assign(b,{authorWorkRef:w.id,authorWorkAuthor:n,authorWorkTitle:w.title,authorWorkOriginal:w.original||'',authorWorkMode:'novel'});}
 
-// Only explicitly classified/linked index entries participate. A common author alone never suffices.
+// Direct matching does not depend on the bibliography. Known aliases are an additional route.
 export function linkedReadingTargets(lib,book,source){
  const cache=new Map();
+ const unknown=k=>!k||['__unknown','desconocido','sin autor','autor sin identificar','unknown'].includes(k);
  function identity(b,c,expected){
-  const ref=String(c.workRef||'').trim(),title=String(c.workTitle||'').trim();
-  if(c.workState==='chapter'||(!ref&&(c.workState!=='work'||!title)))return null;
-  const keys=c.workAuthor?[authorKey(lib,c.workAuthor)]:[...new Set(names(b.author).map(n=>authorKey(lib,n)))];
-  if(keys.length!==1||!keys[0]||keys[0]==='__unknown'||(expected&&expected!==keys[0]))return null;
-  const author=keys[0];if(!cache.has(author))cache.set(author,works(profileFor(lib,author)[1]));const all=cache.get(author);
-  const refHits=ref?all.filter(w=>ids(w).includes(ref)):[];
-  let work=refHits.length===1?refHits[0]:null;
-  if(!refHits.length){
-   const matches=t=>t?all.filter(w=>[fold(t),fold(bibliographyTitle(t))].some(k=>k&&aliases(w).includes(k))):[];
-   const a=matches(title),o=matches(c.workOriginal);
-   if(a.length<=1&&o.length<=1&&!(a.length&&o.length&&a[0]!==o[0]))work=a[0]||o[0]||null;
+  if(!c)return null;
+  const assigned=String(c.workAuthor||'').trim();
+  const keys=assigned?[authorKey(lib,assigned)]:[...new Set(names(b.author).filter(n=>!['desconocido','sin autor'].includes(fold(n))).map(n=>authorKey(lib,n)))];
+  if(keys.length!==1||unknown(keys[0])||(expected&&expected!==keys[0]))return null;
+  const author=keys[0],entry=fold(indexTitle(c.title));
+  let ref='',work=null;
+  // An exact title match works even for entries classified as chapters. Only the additional
+  // bibliography-based match respects chapter/novel classifications.
+  if(c.workState!=='chapter'){
+   ref=String(c.workRef||'').trim();const title=String(c.workTitle||'').trim();
+   const explicit=!!(ref||title||c.workState==='work');
+   if(explicit||b.authorWorkMode!=='novel'){
+    if(!cache.has(author))cache.set(author,workIndex(works(profileFor(lib,author)[1])));
+    const index=cache.get(author);
+    work=explicit?index.linked(ref,title||indexTitle(c.title),c.workOriginal):index.match(indexTitle(c.title));
+   }
   }
-  return ref||work?{author,ref,work}:null;
+  return entry||ref||work?{author,entry,ref,work}:null;
  }
  const id=identity(book,source),out=[source],owner=b=>String(b.library||'Roosevert').trim()||'Roosevert';
  if(!id)return out;
- for(const b of lib.books){if(owner(b)!==owner(book))continue;for(const c of b.chapters||[]){if(!c||c===source)continue;const other=identity(b,c,id.author);if(other&&other.author===id.author&&((id.ref&&id.ref===other.ref)||(id.work&&other.work&&(id.work===other.work||overlap(ids(id.work),ids(other.work))))))out.push(c);}}
+ for(const b of lib.books){if(owner(b)!==owner(book))continue;for(const c of b.chapters||[]){if(!c||c===source)continue;const other=identity(b,c,id.author);if(other&&other.author===id.author&&((id.entry&&id.entry===other.entry)||(id.ref&&id.ref===other.ref)||(id.work&&other.work&&(id.work===other.work||overlap(ids(id.work),ids(other.work))))))out.push(c);}}
  return out;
 }
 export function markLinkedRead(lib,book,source){
