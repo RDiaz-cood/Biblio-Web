@@ -85,3 +85,27 @@ details{padding:10px;border:1px solid #41444a;border-radius:9px;grid-column:1/-1
 .author-disclosure .worklist .entry small{flex:0 0 100%;overflow-wrap:anywhere}
 .bibliography-batch-input{min-height:200px;width:100%;line-height:1.5}
 @media(max-width:460px){.author-disclosure>summary{padding:12px 10px;gap:7px}.author-disclosure-content{padding:10px}.author-disclosure-count{font-size:11px}.author-disclosure-title{font-size:14px}.author-controls button{font-size:13px;padding:9px 10px}}
+
+/* 4.3.8 — numbered index positions and direct move dialog */
+.index-position{flex:0 0 auto;gap:4px;min-height:40px;min-width:51px;padding:7px 8px;font-size:12px;color:var(--gold);font-variant-numeric:tabular-nums;background:var(--bg)}
+.index-position .register-icon{width:17px;height:17px;flex-basis:17px}
+.index-position:disabled{opacity:.55;cursor:default}
+.index-entry>input:not([type=checkbox]){min-width:90px}
+.index-entry>button.danger{flex-shrink:0}
+.index-move-dialog{width:min(400px,92vw);max-height:85dvh;padding:20px}
+.index-move-dialog h2{margin-top:0}
+.index-move-title{overflow-wrap:anywhere;font-weight:600;margin:0}
+.index-move-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.index-move-dialog input{width:100%}
+@media(max-width:460px){.index-entry{gap:5px}.index-position{min-width:44px;padding:6px;gap:3px}.index-position .register-icon{width:14px;height:14px;flex-basis:14px}.index-entry>button.danger{padding:8px;min-width:34px}}
+
+/* 4.3.9 — pointer drag from the numbered grip, mouse and touch. */
+.index-position{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.index-position .register-icon{stroke-width:3.1}
+.index-position:active{cursor:grabbing}
+.index-position:disabled{cursor:default}
+.index-dragging{opacity:.4}
+.index-drop-before{box-shadow:inset 0 3px var(--gold)}
+.index-drop-after{box-shadow:inset 0 -3px var(--gold)}
+.index-drag-ghost{position:fixed;z-index:10;pointer-events:none;max-width:min(320px,75vw);padding:8px 12px;background:#302a22;color:var(--gold);border:1px solid var(--gold);border-radius:9px;box-shadow:0 5px 20px #0008;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.index-order-hint{display:block;margin:6px 0}
