@@ -43,3 +43,24 @@ details{padding:10px;border:1px solid #41444a;border-radius:9px;grid-column:1/-1
 .index-locations{flex:0 0 100%;display:block;color:var(--muted);font-size:12px;line-height:1.4;padding:0 4px 2px;overflow-wrap:anywhere}.index-locations[hidden]{display:none}
 
 .reading-review{width:min(640px,94vw);max-height:85dvh;padding:20px;background:var(--bg);overflow:auto}.reading-review h2{margin-top:0}.reading-review-list{display:grid;gap:8px;max-height:48dvh;overflow:auto;margin:12px 0}.reading-review-row{display:flex;align-items:flex-start;gap:12px;padding:12px;background:var(--panel);border:1px solid #41444a;border-radius:10px;cursor:pointer}.reading-review-row input{flex:0 0 20px;width:20px;height:20px;min-height:0;accent-color:var(--gold);margin:3px 0}.reading-review-row div{min-width:0;overflow-wrap:anywhere}.reading-review-row strong,.reading-review-row small{display:block}.reading-review-row small{margin-top:4px}.review-actions{gap:8px}.review-actions button{flex:1;min-height:44px}
+
+/* 4.3.6 — compact book editor, independent index search */
+.book-editor-header{position:sticky;top:-22px;z-index:4;background:var(--bg);padding:10px 0;margin:10px 0 12px;border-bottom:1px solid #41444a}
+.book-header-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.book-close{width:44px;min-height:44px;padding:8px;gap:0;background:var(--panel)}
+.book-close span,.index-clear span{display:none}
+.book-section-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.book-section-toggle{justify-content:flex-start;text-align:left;min-height:52px;padding:12px 14px}
+.book-section-toggle span{flex:1}
+.book-section-toggle svg:last-child{width:17px;flex-basis:17px;transition:transform .15s}
+.book-section-toggle[aria-expanded=true]{border-color:var(--gold);background:#302a22;color:var(--gold)}
+.book-section-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.book-fold-panel{margin:0}
+.book-fold-panel[hidden],.book-fold-panel .entry[hidden],.index-empty[hidden]{display:none!important}
+.index-search{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;margin:14px 0 6px}
+.index-search input{width:100%;min-width:0}
+.index-search input::-webkit-search-cancel-button{display:none}
+.index-clear{width:43px;min-height:43px;padding:8px;gap:0}
+.index-clear:disabled{opacity:.4;cursor:default}
+.index-search-count{grid-column:1/-1;padding:2px 0}
+@media(max-width:460px){.book-section-nav{gap:8px}.book-section-toggle{padding:10px;gap:7px}.book-editor-header h2{font-size:23px}}

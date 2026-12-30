@@ -1,4 +1,7 @@
 export const fold=x=>String(x??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+// Search the displayed index title and its saved bibliography titles without changing entries.
+export function indexEntryMatches(entry,query){const q=fold(query);return !q||[entry.title,entry.workTitle,entry.workOriginal].some(title=>fold(title).includes(q));}
+
 export const progress=b=>Math.max(Number(b.pages)>0?Math.floor(100*Math.max(0,Math.min(Number(b.page)||0,Number(b.pages)))/Number(b.pages)):0,b.chapters?.length?Math.floor(100*b.chapters.filter(c=>c.read).length/b.chapters.length):0);
 export const names=x=>String(x??'').split(/[;|\n]+/).flatMap(v=>{const p=v.split(',').map(t=>t.trim());return p.length===2&&(/^(?:\p{L}\.\s*)+$/u.test(p[1])||(!p[0].includes(' ')&&!p[1].includes(' ')))?[p[1]+' '+p[0]]:p;}).map(x=>x.trim()).filter(Boolean);
 export const belongs=(b,n,lib)=>names(b.author).some(a=>lib?authorKey(lib,a)===authorKey(lib,n):fold(a)===fold(n));
